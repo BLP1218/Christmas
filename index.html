@@ -21,10 +21,12 @@
   'use strict';
 
   const VW = 1600, VH = 900;
-  const TREE_POINTS   = 50000;
-  const GROUND_POINTS = 4000;
-  const STAR_POINTS   = 1200;
-  const HEART_POINTS  = 1000;
+  const IS_FIREFOX = /firefox/i.test(navigator.userAgent);
+
+  const TREE_POINTS   = IS_FIREFOX ? 22000 : 50000;
+  const GROUND_POINTS = IS_FIREFOX ? 2000  : 4000;
+  const STAR_POINTS   = IS_FIREFOX ? 800   : 1200;
+  const HEART_POINTS  = IS_FIREFOX ? 800   : 1000;
   const SNOW2D_POINTS = 10;
   const CAM_DIST   = 13;
   const CAM_HEIGHT = 6.0;
@@ -36,7 +38,7 @@
   const TREE_LOOPS = 9;
 
   const INTENSITY = 1.0;
-  const MAX_BUF_PX = 2400000;
+  const MAX_BUF_PX = IS_FIREFOX ? 900000 : 2400000;
 
   const Q = new URLSearchParams(location.search);
 
@@ -198,7 +200,7 @@
   let bgGrad = null, vignette = null, heartGlow = null;
   let maxBufPx = MAX_BUF_PX;
   function setup() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, IS_FIREFOX ? 1.25 : 2);
     cw = Math.max(1, Math.floor(innerWidth  * dpr));
     ch = Math.max(1, Math.floor(innerHeight * dpr));
     canvas.width = cw;
@@ -255,6 +257,8 @@
     bctx.imageSmoothingEnabled = true;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, cw, ch);
+    
+    computeLongLayout();
   }
 
   const flakes = [];
@@ -413,48 +417,59 @@
     return lines;
   }
   
-     function drawLongText() {
-       if (!TEXT_LONG) return;
-       const ta = Math.min(1, Math.max(0, (buildT - 2.2) / 2.0)); // 稍晚淡入
-       if (ta <= 0) return;
-   
-       const rightMargin = 50;            // 距右边缘
-       const maxW        = VW * 0.40;     // 文字最大宽度（约 576）
-       const xRight      = VW - rightMargin; // 右对齐基准线（约 1550）
-       const yTop        = 36;            // 顶部起始
-       const yBottom     = VH * 0.50;     // 底部限制（避免靠近树身）
-   
-       ctx.save();
-   
-       // 自动缩字号：从 28px 开始，放不下就减 1，最小 14px
-       let vfs = 28;
-       let lines = [];
-       let lhPx = 0;
-       for (;;) {
+       let longLayout = null;
+     
+       function computeLongLayout() {
+         if (!TEXT_LONG) { longLayout = null; return; }
+     
+         const rightMargin = 50;
+         const maxW        = VW * 0.40;
+         const yTop        = 36;
+         const yBottom     = VH * 0.50;
+     
+         let vfs = 28;
+         let lines = [];
+         let lhPx = 0;
+     
+         for (;;) {
+           ctx.font = `${vfs * scale}px ${FONT}`;
+           lines = wrapText(ctx, TEXT_LONG, maxW * scale);
+           lhPx = vfs * 1.55;
+           const totalH = (lines.length - 1) * lhPx + vfs;
+           if (yTop + totalH <= yBottom || vfs <= 14) break;
+           vfs -= 1;
+         }
+     
+         longLayout = { lines, vfs, lhPx, rightMargin, yTop };
+       }
+     
+       function drawLongText() {
+         if (!TEXT_LONG || !longLayout) return;
+     
+         const ta = Math.min(1, Math.max(0, (buildT - 2.2) / 2.0));
+         if (ta <= 0) return;
+     
+         const { lines, vfs, lhPx, rightMargin, yTop } = longLayout;
+         const lh = lhPx * scale;
+     
+         ctx.save();
          ctx.font = `${vfs * scale}px ${FONT}`;
-         lines = wrapText(ctx, TEXT_LONG, maxW * scale);
-         lhPx  = vfs * 1.55;
-         const totalH = (lines.length - 1) * lhPx + vfs;
-         if (yTop + totalH <= yBottom || vfs <= 14) break;
-         vfs -= 1;
+         ctx.textBaseline = 'top';
+         ctx.textAlign = 'right';
+         ctx.fillStyle = 'rgba(234,245,255,0.93)';
+         ctx.shadowBlur = 0;
+         ctx.globalAlpha = ta;
+     
+         let yy = offY + yTop * scale;
+         const xr = offX + (VW - rightMargin) * scale;
+     
+         for (const ln of lines) {
+           ctx.fillText(ln, xr, yy);
+           yy += lh;
+         }
+     
+         ctx.restore();
        }
-   
-       const lh = lhPx * scale;
-       ctx.textBaseline = 'top';
-       ctx.textAlign    = 'right';        // 右对齐：文字贴右边，远离树
-       ctx.fillStyle    = 'rgba(234,245,255,0.93)';
-       ctx.shadowColor  = 'rgba(140,200,255,0.5)';
-       ctx.shadowBlur   = vfs * scale * 0.55;
-       ctx.globalAlpha  = ta;
-   
-       let yy = offY + yTop * scale;
-       const xr = offX + xRight * scale;
-       for (const ln of lines) {
-         ctx.fillText(ln, xr, yy);
-         yy += lh;
-       }
-       ctx.restore();
-     }
 
   let meteor = null, nextMeteor = 5 + Math.random() * 7;
 
@@ -558,7 +573,7 @@
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#fff';
     ctx.shadowColor = 'rgba(150,205,255,0.32)';
-    ctx.shadowBlur = fs * 0.22;
+        ctx.shadowBlur = IS_FIREFOX ? 0 : fs * 0.22;
     ctx.globalAlpha = ta;
     ctx.fillText(TEXT_MAIN, offX + 40 * scale, offY + (VH / 3) * scale);
     ctx.fillText(TEXT_SUB,  offX + 40 * scale, offY + (VH / 3) * scale + fs * 1.16 + 10 * scale);
@@ -594,37 +609,47 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  let last = performance.now();
-  let acc = 0, frames = 0, degraded = false;
-
-  function tick(now) {
-    let dt = (now - last) / 1000;
-    last = now;
-    if (!(dt > 0)) dt = 0;
-    if (dt > 0.05) dt = 0.05;
-
-    angle += ROT_SPEED * dt;
-    elapsed += dt;
-    buildAge += dt;
-    if (buildAge > BUILD_DELAY && buildT < FRONT_MAX) {
-      buildT = Math.min(FRONT_MAX, buildT + BUILD_SPEED * dt);
+    let last = performance.now();
+    let acc = 0, frames = 0, degraded = false;
+    let frameTimer = 0;
+  
+    function tick(now) {
+      let dt = (now - last) / 1000;
+      last = now;
+      if (!(dt > 0)) dt = 0;
+      if (dt > 0.05) dt = 0.05;
+  
+      angle += ROT_SPEED * dt;
+      elapsed += dt;
+      buildAge += dt;
+      if (buildAge > BUILD_DELAY && buildT < FRONT_MAX) {
+        buildT = Math.min(FRONT_MAX, buildT + BUILD_SPEED * dt);
+      }
+      updateSnow(dt);
+      updateMeteor(dt);
+  
+      frameTimer += dt;
+      if (frameTimer >= 1 / 30) {
+        frameTimer = 0;
+  
+        const t0 = performance.now();
+        frame(dt);
+        const cost = performance.now() - t0;
+  
+        acc += cost; frames++;
+        if (frames >= 30) {
+          const avg = acc / frames;
+          acc = 0; frames = 0;
+          if (avg > 26 && !degraded) {
+            degraded = true;
+            maxBufPx = 700000;
+            setup();
+          }
+        }
+      }
+  
+      requestAnimationFrame(tick);
     }
-    updateSnow(dt);
-    updateMeteor(dt);
-
-    const t0 = performance.now();
-    frame(dt);
-    const cost = performance.now() - t0;
-
-    acc += cost; frames++;
-    if (frames >= 30) {
-      const avg = acc / frames;
-      acc = 0; frames = 0;
-      if (avg > 26 && !degraded) { degraded = true; maxBufPx = 1000000; setup(); }
-    }
-
-    requestAnimationFrame(tick);
-  }
 
   setup();
   window.addEventListener('resize', () => { setup(); }, { passive: true });
@@ -635,6 +660,19 @@
     // 音乐文件路径
     const bgm = document.getElementById('bgm');
     const playBtn = document.getElementById('playBtn');
+	
+	fetch('music.mp3')
+	      .then(r => {
+	        if (!r.ok) throw new Error('HTTP ' + r.status);
+	        return r.blob();
+	      })
+	      .then(blob => {
+	        const wasPlaying = !bgm.paused;
+	        bgm.src = URL.createObjectURL(blob);
+	        bgm.load();
+	        if (wasPlaying) tryPlay();
+	      })
+	      .catch(err => console.warn('音乐预加载失败:', err));
     
     function tryPlay() {
       bgm.play().then(() => {
