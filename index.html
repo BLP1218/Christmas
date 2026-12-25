@@ -11,7 +11,7 @@
 </head>
 <body>
 <canvas id="stage"></canvas>
-<audio id="bgm" src="music.mp3" loop preload="auto"></audio>
+<audio id="bgm" loop preload="auto" playsinline webkit-playsinline></audio>
 <button id="playBtn" style="position:fixed;left:16px;bottom:16px;z-index:9999;">
   点击播放音乐
 </button>
@@ -658,41 +658,91 @@
   });
   canvas.addEventListener('click', restartBuild);
     // 音乐文件路径
-    const bgm = document.getElementById('bgm');
-    const playBtn = document.getElementById('playBtn');
-	
-	fetch('music.mp3')
-	      .then(r => {
-	        if (!r.ok) throw new Error('HTTP ' + r.status);
-	        return r.blob();
-	      })
-	      .then(blob => {
-	        const wasPlaying = !bgm.paused;
-	        bgm.src = URL.createObjectURL(blob);
-	        bgm.load();
-	        if (wasPlaying) tryPlay();
-	      })
-	      .catch(err => console.warn('音乐预加载失败:', err));
+        const bgm = document.getElementById('bgm');
+        const playBtn = document.getElementById('playBtn');
+        let audioReady = false;
+        let trying = false;
     
-    function tryPlay() {
-      bgm.play().then(() => {
-        playBtn.style.display = 'none';
-      }).catch(err => {
-        console.warn('播放失败:', err);
-        playBtn.style.display = 'block';
-      });
-    }
+        function markReady() {
+          audioReady = true;
+          playBtn.textContent = '点击播放音乐';
+        }
     
-    playBtn.addEventListener('click', tryPlay);
-    ['click', 'touchstart', 'keydown'].forEach(ev => {
-      window.addEventListener(ev, tryPlay, { passive: true });
-    });
-    document.addEventListener('WeixinJSBridgeReady', tryPlay, false);
+        fetch('music.mp3')
+          .then(r => {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.blob();
+          })
+          .then(blob => {
+            bgm.src = URL.createObjectURL(blob);
+            bgm.load();
+            markReady();
+          })
+          .catch(err => {
+            console.warn('音乐预加载失败，改用直接地址:', err);
+            bgm.src = 'music.mp3';
+            bgm.load();
+            markReady();
+          });
     
-    bgm.addEventListener('error', () => {
-      console.error('music.mp3 加载失败', bgm.src);
-      playBtn.textContent = '音乐加载失败';
-    });
+        function tryPlay() {
+          if (!audioReady) {
+            playBtn.textContent = '音乐加载中...';
+            return;
+          }
+          if (!bgm.paused && !bgm.ended) {
+            playBtn.style.display = 'none';
+            return;
+          }
+          if (trying) return;
+          trying = true;
+    
+          try {
+            const p = bgm.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => {
+                trying = false;
+                playBtn.style.display = 'none';
+              }).catch(err => {
+                trying = false;
+                console.warn('播放失败:', err);
+                playBtn.textContent = '点击重试播放音乐';
+                playBtn.style.display = 'block';
+              });
+            } else {
+              trying = false;
+              if (!bgm.paused) playBtn.style.display = 'none';
+            }
+          } catch (err) {
+            trying = false;
+            console.warn('播放异常:', err);
+            playBtn.textContent = '点击重试播放音乐';
+            playBtn.style.display = 'block';
+          }
+        }
+    
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          tryPlay();
+        });
+    
+        window.addEventListener('click', tryPlay, { passive: true });
+        window.addEventListener('touchend', tryPlay, { passive: true });
+    
+        function wxPlay() {
+          if (window.WeixinJSBridge) {
+            WeixinJSBridge.invoke('getNetworkType', {}, function () {
+              tryPlay();
+            });
+          }
+        }
+        if (window.WeixinJSBridge) wxPlay();
+        document.addEventListener('WeixinJSBridgeReady', wxPlay, false);
+    
+        bgm.addEventListener('error', () => {
+          console.error('music.mp3 加载失败', bgm.src, bgm.error);
+          playBtn.textContent = '音乐加载失败';
+        });
     // ===== 音乐结束 =====
   requestAnimationFrame(tick);
 })();
